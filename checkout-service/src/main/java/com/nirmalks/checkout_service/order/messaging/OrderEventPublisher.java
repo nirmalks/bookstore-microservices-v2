@@ -15,9 +15,9 @@ public class OrderEventPublisher {
 
 	private final Logger logger = LoggerFactory.getLogger(OrderEventPublisher.class);
 
-	private String checkoutExchange = RabbitMqConfig.CHECKOUT_EXCHANGE;
+	private final String checkoutExchange = RabbitMqConfig.CHECKOUT_EXCHANGE;
 
-	private String orderCreatedRoutingKey = RabbitMqConfig.ORDER_CREATED_ROUTING_KEY;
+	private final String orderCreatedRoutingKey = RabbitMqConfig.ORDER_CREATED_ROUTING_KEY;
 
 	public OrderEventPublisher(RabbitTemplate rabbitTemplate) {
 		this.rabbitTemplate = rabbitTemplate;
