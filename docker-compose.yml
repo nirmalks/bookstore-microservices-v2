@@ -37,17 +37,43 @@ services:
       retries: 10
       start_period: 20s
 
-  catalog-db:
+  catalog-db-primary:
     <<: *db-service-defaults
-    image: postgres:15
+    image: bitnami/postgresql:latest
     environment:
-      POSTGRES_DB: bookstore_catalog_service_db
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: admin123
+      POSTGRESQL_REPLICATION_MODE: master
+      POSTGRESQL_REPLICATION_USER: repl_user
+      POSTGRESQL_REPLICATION_PASSWORD: repl_pass
+      POSTGRESQL_DATABASE: bookstore_catalog_service_db
+      POSTGRESQL_USERNAME: postgres
+      POSTGRESQL_PASSWORD: admin123
     ports:
       - "5434:5432"
     volumes:
-      - catalog-db-data:/var/lib/postgresql/data
+      - catalog-db-primary-data:/bitnami/postgresql
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d bookstore_catalog_service_db" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  catalog-db-replica:
+    <<: *db-service-defaults
+    image: bitnami/postgresql:latest
+    environment:
+      POSTGRESQL_REPLICATION_MODE: slave
+      POSTGRESQL_REPLICATION_USER: repl_user
+      POSTGRESQL_REPLICATION_PASSWORD: repl_pass
+      POSTGRESQL_MASTER_HOST: catalog-db-primary
+      POSTGRESQL_PASSWORD: admin123
+    ports:
+      - "5438:5432"
+    volumes:
+      - catalog-db-replica-data:/bitnami/postgresql
+    depends_on:
+      catalog-db-primary:
+        condition: service_healthy
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U postgres -d bookstore_catalog_service_db" ]
       interval: 5s
@@ -273,7 +299,9 @@ services:
         condition: service_healthy
       config-server:
         condition: service_healthy
-      catalog-db:
+      catalog-db-primary:
+        condition: service_healthy
+      catalog-db-replica:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
@@ -285,9 +313,9 @@ services:
         condition: service_completed_successfully
     environment:
       - JAVA_TOOL_OPTIONS=-XX:InitialRAMPercentage=25 -XX:MinRAMPercentage=20 -XX:MaxRAMPercentage=60 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://catalog-db:5432/bookstore_catalog_service_db
       - SPRING_FLYWAY_USER=postgres
       - SPRING_FLYWAY_PASSWORD=admin123
+      - SPRING_FLYWAY_URL=jdbc:postgresql://catalog-db-primary:5432/bookstore_catalog_service_db?stringtype=unspecified
       - SPRING_DATA_REDIS_HOST=redis
       - SPRING_DATA_REDIS_PORT=6379
       - SPRING_RABBITMQ_HOST=rabbitmq
@@ -574,7 +602,7 @@ services:
         condition: service_started
       user-db:
         condition: service_healthy
-      catalog-db:
+      catalog-db-primary:
         condition: service_healthy
       checkout-db:
         condition: service_healthy
@@ -601,7 +629,8 @@ services:
     command: sh -c "apk add --no-cache openssl && mkdir -p /vault/certs && if [ ! -f /vault/certs/vault.crt ] || ! openssl x509 -in /vault/certs/vault.crt -noout -text | grep -q 'DNS:vault'; then openssl req -new -newkey rsa:2048 -days 365 -nodes -x509 -subj \"/C=US/ST=State/L=City/O=Organization/CN=vault\" -addext \"subjectAltName=DNS:vault,DNS:localhost,IP:127.0.0.1\" -keyout /vault/certs/vault.key -out /vault/certs/vault.crt && openssl pkcs12 -export -in /vault/certs/vault.crt -inkey /vault/certs/vault.key -out /vault/certs/vault.truststore.p12 -name vault -passout pass:changeit; fi; chmod 644 /vault/certs/vault.key; chmod 644 /vault/certs/vault.crt; chmod 640 /vault/certs/vault.truststore.p12"
 volumes:
   user-db-data:
-  catalog-db-data:
+  catalog-db-primary-data:
+  catalog-db-replica-data:
   checkout-db-data:
   rabbitmq-data:
   loki-data:

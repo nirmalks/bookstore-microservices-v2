@@ -64,6 +64,7 @@ public class BookServiceImpl implements BookService {
 	private final Logger logger = LoggerFactory.getLogger(BookServiceImpl.class);
 
 	@Override
+	@Transactional(readOnly = true)
 	@Cacheable(value = "books", key = "#pageRequestDto.page")
 	public RestPage<BookDto> getAllBooks(PageRequestDto pageRequestDto) {
 		Timer.Sample sample = bookMetrics.startBookQueryTimer();
@@ -77,6 +78,7 @@ public class BookServiceImpl implements BookService {
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	@Cacheable(value = "book", key = "#id")
 	public BookDto getBookById(Long id) {
 		bookMetrics.incrementBookViews();
@@ -86,6 +88,7 @@ public class BookServiceImpl implements BookService {
 	}
 
 	@Override
+	@Transactional
 	@CacheEvict(value = { "books", "book" }, allEntries = true)
 	@Auditable(action = "CREATE_BOOK", resource = "BOOK", resourceId = "#result.id", detail = "catalog create")
 	public BookDto createBook(BookRequest bookRequest) {
@@ -95,6 +98,7 @@ public class BookServiceImpl implements BookService {
 	}
 
 	@Override
+	@Transactional
 	@CacheEvict(value = { "books", "book" }, key = "#id")
 	@Auditable(action = "UPDATE_BOOK", resource = "BOOK", resourceId = "#id", detail = "catalog update")
 	public BookDto updateBook(Long id, BookRequest bookRequest) {
@@ -106,6 +110,7 @@ public class BookServiceImpl implements BookService {
 	}
 
 	@Override
+	@Transactional
 	@CacheEvict(value = { "books", "book" }, key = "#id")
 	@Auditable(action = "DELETE_BOOK", resource = "BOOK", resourceId = "#id", detail = "catalog delete")
 	public void deleteBookById(Long id) {
@@ -114,6 +119,7 @@ public class BookServiceImpl implements BookService {
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public Page<BookDto> getBooksByGenre(String genre, PageRequestDto pageRequestDto) {
 		genreService.validateGenreName(genre);
 		var pageable = RequestUtils.getPageable(pageRequestDto);
@@ -122,6 +128,7 @@ public class BookServiceImpl implements BookService {
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public Page<BookDto> getBooksByAuthor(Long authorId, PageRequestDto pageRequestDto) {
 		authorService.getAuthorById(authorId);
 		var pageable = RequestUtils.getPageable(pageRequestDto);
@@ -130,6 +137,7 @@ public class BookServiceImpl implements BookService {
 	}
 
 	@Override
+	@Transactional
 	@Auditable(action = "UPDATE_BOOK_STOCK", resource = "BOOK", resourceId = "#bookId", detail = "manual stock update")
 	public void updateBookStock(Long bookId, int quantity) {
 		var book = bookRepository.findById(bookId)
@@ -144,6 +152,7 @@ public class BookServiceImpl implements BookService {
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public Page<BookDto> getFilteredBooks(String search, String genre, LocalDate startDate, LocalDate endDate,
 			Double minPrice, Double maxPrice, String sortBy, String sortOrder, int page, int size) {
 		Pageable pageable = PageRequest.of(page, size);
