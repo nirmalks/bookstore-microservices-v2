@@ -39,13 +39,6 @@ public class SecurityConfig {
 	}
 
 	@Bean
-	public org.springframework.security.oauth2.jwt.ReactiveJwtDecoder jwtDecoder() {
-		javax.crypto.spec.SecretKeySpec secretKey = new javax.crypto.spec.SecretKeySpec(
-				common.AppConstants.JWT_SECRET_KEY.getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256");
-		return org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder.withSecretKey(secretKey).build();
-	}
-
-	@Bean
 	public JwtHeaderPropagationFilter jwtHeaderPropagationFilter() {
 		return new JwtHeaderPropagationFilter();
 	}
