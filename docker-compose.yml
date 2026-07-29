@@ -22,6 +22,16 @@ services:
   user-db:
     <<: *db-service-defaults
     image: postgres:15
+    command: >
+      postgres
+      -c shared_buffers=128MB
+      -c work_mem=16MB
+      -c effective_cache_size=256MB
+      -c random_page_cost=1.1
+      -c max_connections=50
+      -c maintenance_work_mem=64MB
+      -c checkpoint_completion_target=0.9
+      -c wal_buffers=16MB
     environment:
       POSTGRES_DB: bookstore_user_service_db
       POSTGRES_USER: postgres
@@ -47,6 +57,11 @@ services:
       POSTGRESQL_DATABASE: bookstore_catalog_service_db
       POSTGRESQL_USERNAME: postgres
       POSTGRESQL_PASSWORD: admin123
+      POSTGRESQL_SHARED_BUFFERS: 128MB
+      POSTGRESQL_WORK_MEM: 16MB
+      POSTGRESQL_EFFECTIVE_CACHE_SIZE: 256MB
+      POSTGRESQL_MAX_CONNECTIONS: 100
+      POSTGRESQL_EXTRA_FLAGS: "-c random_page_cost=1.1 -c maintenance_work_mem=64MB -c checkpoint_completion_target=0.9 -c wal_buffers=16MB"
     ports:
       - "5434:5432"
     volumes:
@@ -67,6 +82,11 @@ services:
       POSTGRESQL_REPLICATION_PASSWORD: repl_pass
       POSTGRESQL_MASTER_HOST: catalog-db-primary
       POSTGRESQL_PASSWORD: admin123
+      POSTGRESQL_SHARED_BUFFERS: 128MB
+      POSTGRESQL_WORK_MEM: 16MB
+      POSTGRESQL_EFFECTIVE_CACHE_SIZE: 256MB
+      POSTGRESQL_MAX_CONNECTIONS: 100
+      POSTGRESQL_EXTRA_FLAGS: "-c random_page_cost=1.1 -c maintenance_work_mem=64MB -c checkpoint_completion_target=0.9 -c wal_buffers=16MB"
     ports:
       - "5438:5432"
     volumes:
@@ -84,6 +104,16 @@ services:
   checkout-db:
     <<: *db-service-defaults
     image: postgres:15
+    command: >
+      postgres
+      -c shared_buffers=128MB
+      -c work_mem=16MB
+      -c effective_cache_size=256MB
+      -c random_page_cost=1.1
+      -c max_connections=60
+      -c maintenance_work_mem=64MB
+      -c checkpoint_completion_target=0.9
+      -c wal_buffers=16MB
     environment:
       POSTGRES_DB: bookstore_checkout_service_db
       POSTGRES_USER: postgres
@@ -102,6 +132,16 @@ services:
   notification-db:
     <<: *db-service-defaults
     image: postgres:15
+    command: >
+      postgres
+      -c shared_buffers=128MB
+      -c work_mem=16MB
+      -c effective_cache_size=256MB
+      -c random_page_cost=1.1
+      -c max_connections=50
+      -c maintenance_work_mem=64MB
+      -c checkpoint_completion_target=0.9
+      -c wal_buffers=16MB
     environment:
       POSTGRES_DB: bookstore_notification_service_db
       POSTGRES_USER: postgres
@@ -120,6 +160,17 @@ services:
   audit-db:
     <<: *db-service-defaults
     image: postgres:15
+    command: >
+      postgres
+      -c shared_buffers=128MB
+      -c work_mem=16MB
+      -c effective_cache_size=256MB
+      -c random_page_cost=1.1
+      -c max_connections=50
+      -c maintenance_work_mem=64MB
+      -c checkpoint_completion_target=0.9
+      -c wal_buffers=16MB
+      -c synchronous_commit=off
     environment:
       POSTGRES_DB: bookstore_audit_service_db
       POSTGRES_USER: postgres
