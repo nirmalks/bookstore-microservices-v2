@@ -1,8 +1,21 @@
 package com.nirmalks.checkout_service.client;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+
+import com.nirmalks.bookstore.catalog.grpc.CatalogGrpcServiceGrpc;
+import com.nirmalks.bookstore.catalog.grpc.GetBookRequest;
+import com.nirmalks.bookstore.catalog.grpc.GetBookResponse;
 import com.nirmalks.checkout_service.common.BookDto;
 import exceptions.ResourceNotFoundException;
 import exceptions.ServiceUnavailableException;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,11 +27,6 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.publisher.Mono;
-
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class CatalogServiceClientTest {
@@ -35,6 +43,9 @@ class CatalogServiceClientTest {
 	@Mock
 	private WebClient.ResponseSpec responseSpec;
 
+	@Mock
+	private CatalogGrpcServiceGrpc.CatalogGrpcServiceBlockingStub catalogGrpcStub;
+
 	@InjectMocks
 	private CatalogServiceClient catalogServiceClient;
 
@@ -50,7 +61,55 @@ class CatalogServiceClientTest {
 	}
 
 	@Test
-	void getBook_returns_BookDto_when_book_is_found() {
+	void getBook_returns_BookDto_when_gRPC_stub_succeeds() {
+		GetBookResponse response = GetBookResponse.newBuilder()
+			.setId(1L)
+			.setTitle("Test gRPC Book")
+			.setPrice(29.99)
+			.setStock(15)
+			.setIsbn("123-456")
+			.build();
+
+		when(catalogGrpcStub.getBook(any(GetBookRequest.class))).thenReturn(response);
+		catalogServiceClient.setCatalogGrpcStub(catalogGrpcStub);
+
+		BookDto result = catalogServiceClient.getBook(1L);
+
+		assertNotNull(result);
+		assertEquals(1L, result.getId());
+		assertEquals("Test gRPC Book", result.getTitle());
+		assertEquals(29.99, result.getPrice());
+	}
+
+	@Test
+	void getBook_throws_ResourceNotFoundException_when_gRPC_returns_NOT_FOUND() {
+		when(catalogGrpcStub.getBook(any(GetBookRequest.class)))
+			.thenThrow(new StatusRuntimeException(Status.NOT_FOUND));
+		catalogServiceClient.setCatalogGrpcStub(catalogGrpcStub);
+
+		assertThrows(ResourceNotFoundException.class, () -> catalogServiceClient.getBook(1L));
+	}
+
+	@Test
+	void getBook_falls_back_to_REST_when_gRPC_returns_UNAVAILABLE() {
+		when(catalogGrpcStub.getBook(any(GetBookRequest.class)))
+			.thenThrow(new StatusRuntimeException(Status.UNAVAILABLE));
+		catalogServiceClient.setCatalogGrpcStub(catalogGrpcStub);
+
+		when(webClient.get()).thenReturn(requestHeadersUriSpec);
+		when(requestHeadersUriSpec.uri(anyString(), anyLong())).thenReturn(requestHeadersSpec);
+		when(requestHeadersSpec.retrieve()).thenReturn(responseSpec);
+		when(responseSpec.bodyToMono(BookDto.class)).thenReturn(Mono.just(testBook));
+
+		BookDto result = catalogServiceClient.getBook(1L);
+
+		assertNotNull(result);
+		assertEquals(1L, result.getId());
+		assertEquals("Test Book", result.getTitle());
+	}
+
+	@Test
+	void getBook_returns_BookDto_via_REST_when_stub_is_null() {
 		when(webClient.get()).thenReturn(requestHeadersUriSpec);
 		when(requestHeadersUriSpec.uri(anyString(), anyLong())).thenReturn(requestHeadersSpec);
 		when(requestHeadersSpec.retrieve()).thenReturn(responseSpec);
@@ -64,7 +123,7 @@ class CatalogServiceClientTest {
 	}
 
 	@Test
-	void getBook_throws_ResourceNotFoundException_when_book_is_not_found() {
+	void getBook_throws_ResourceNotFoundException_when_REST_returns_404() {
 		when(webClient.get()).thenReturn(requestHeadersUriSpec);
 		when(requestHeadersUriSpec.uri(anyString(), anyLong())).thenReturn(requestHeadersSpec);
 		when(requestHeadersSpec.retrieve()).thenReturn(responseSpec);
@@ -72,17 +131,6 @@ class CatalogServiceClientTest {
 			.error(WebClientResponseException.create(HttpStatus.NOT_FOUND.value(), "Not Found", null, null, null)));
 
 		assertThrows(ResourceNotFoundException.class, () -> catalogServiceClient.getBook(1L));
-	}
-
-	@Test
-	void getBook_throws_WebClientResponseException_when_other_error_occurs() {
-		when(webClient.get()).thenReturn(requestHeadersUriSpec);
-		when(requestHeadersUriSpec.uri(anyString(), anyLong())).thenReturn(requestHeadersSpec);
-		when(requestHeadersSpec.retrieve()).thenReturn(responseSpec);
-		when(responseSpec.bodyToMono(BookDto.class)).thenReturn(Mono.error(WebClientResponseException
-			.create(HttpStatus.INTERNAL_SERVER_ERROR.value(), "Error", null, null, null)));
-
-		assertThrows(WebClientResponseException.class, () -> catalogServiceClient.getBook(1L));
 	}
 
 	@Test

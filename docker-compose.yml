@@ -345,6 +345,7 @@ services:
     image: catalog-service:0.0.1-SNAPSHOT
     ports:
       - "8200-8205:8082"
+      - "9090:9090"
     depends_on:
       discovery-service:
         condition: service_healthy
