@@ -10,7 +10,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import locking.DistributedLockService;
 import locking.RedissonConfig;
 
-@SpringBootApplication(exclude = { org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration.class })
+@SpringBootApplication(exclude = { org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration.class,
+		net.devh.boot.grpc.server.autoconfigure.GrpcServerSecurityAutoConfiguration.class })
 @Import({ RedissonConfig.class, DistributedLockService.class })
 @EnableDiscoveryClient
 @EnableRabbit

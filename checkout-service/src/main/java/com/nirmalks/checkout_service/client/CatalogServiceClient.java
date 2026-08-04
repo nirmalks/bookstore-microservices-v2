@@ -1,5 +1,10 @@
 package com.nirmalks.checkout_service.client;
 
+import java.time.LocalDate;
+
+import com.nirmalks.bookstore.catalog.grpc.CatalogGrpcServiceGrpc;
+import com.nirmalks.bookstore.catalog.grpc.GetBookRequest;
+import com.nirmalks.bookstore.catalog.grpc.GetBookResponse;
 import com.nirmalks.checkout_service.common.BookDto;
 import exceptions.ResourceNotFoundException;
 import exceptions.ServiceUnavailableException;
@@ -7,6 +12,9 @@ import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.ratelimiter.annotation.RateLimiter;
 import io.github.resilience4j.retry.annotation.Retry;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import net.devh.boot.grpc.client.inject.GrpcClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -17,7 +25,8 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 
 /**
  * Client for communicating with the Catalog Service. All Resilience4j patterns (Circuit
- * Breaker, Retry, Bulkhead, Rate Limiter) are applied here.
+ * Breaker, Retry, Bulkhead, Rate Limiter) are applied here. Supports high-performance
+ * gRPC with automatic REST fallback.
  */
 @Service
 public class CatalogServiceClient {
@@ -28,31 +37,59 @@ public class CatalogServiceClient {
 
 	private final WebClient catalogServiceWebClient;
 
+	@GrpcClient("catalog-service")
+	private CatalogGrpcServiceGrpc.CatalogGrpcServiceBlockingStub catalogGrpcStub;
+
 	public CatalogServiceClient(@Qualifier("catalogServiceWebClient") WebClient catalogServiceWebClient) {
 		this.catalogServiceWebClient = catalogServiceWebClient;
 	}
 
-	/**
-	 * Fetches book details from the Catalog Service.
-	 *
-	 * Resilience4j aspect execution order (by default aspect ordering): 1. Retry
-	 * (order=398, outermost) - Retries on failure, fallback after all attempts 2.
-	 * CircuitBreaker (order=399) - Records failures, opens circuit if threshold met 3.
-	 * RateLimiter (order=400) - Limits call rate 4. Bulkhead (order=401, innermost) -
-	 * Limits concurrent calls
-	 *
-	 * IMPORTANT: fallbackMethod is on Retry (outermost), should not be used on other
-	 * annotations incl circuitbreaker. This ensures: - Original exception propagates to
-	 * Retry for retry attempts - CircuitBreaker just records failures (no fallback to
-	 * consume exception) - Fallback only called after ALL retries are exhausted
-	 */
+	public void setCatalogGrpcStub(CatalogGrpcServiceGrpc.CatalogGrpcServiceBlockingStub catalogGrpcStub) {
+		this.catalogGrpcStub = catalogGrpcStub;
+	}
+
 	@Retry(name = CIRCUIT_BREAKER_NAME, fallbackMethod = "getBookFallback")
 	@CircuitBreaker(name = CIRCUIT_BREAKER_NAME)
 	@RateLimiter(name = CIRCUIT_BREAKER_NAME)
 	@Bulkhead(name = CIRCUIT_BREAKER_NAME)
 	public BookDto getBook(Long bookId) {
-		logger.info(">>> ATTEMPT: Fetching book with ID: {} from Catalog Service", bookId);
+		if (catalogGrpcStub != null) {
+			try {
+				logger.info(">>> ATTEMPT (gRPC): Fetching book with ID: {} from Catalog Service", bookId);
+				GetBookRequest request = GetBookRequest.newBuilder().setBookId(bookId).build();
+				GetBookResponse response = catalogGrpcStub.getBook(request);
 
+				BookDto book = new BookDto();
+				book.setId(response.getId());
+				book.setTitle(response.getTitle());
+				book.setPrice(response.getPrice());
+				book.setStock(response.getStock());
+				book.setIsbn(response.getIsbn());
+				if (response.getPublishedDate() != null && !response.getPublishedDate().isEmpty()) {
+					book.setPublishedDate(LocalDate.parse(response.getPublishedDate()));
+				}
+				book.setAuthorIds(response.getAuthorIdsList());
+				book.setGenreIds(response.getGenreIdsList());
+				book.setDescription(response.getDescription());
+				book.setImagePath(response.getImagePath());
+
+				logger.info("<<< SUCCESS (gRPC): Fetched book: {}", bookId);
+				return book;
+			}
+			catch (StatusRuntimeException ex) {
+				logger.warn("<<< gRPC Exception for book ID: {} - Status: {}", bookId, ex.getStatus().getCode());
+				if (ex.getStatus().getCode() == Status.Code.NOT_FOUND) {
+					throw new ResourceNotFoundException("Book not found for ID: " + bookId);
+				}
+				logger.warn("Falling back to REST for book ID: {}", bookId);
+			}
+		}
+
+		return getBookViaRest(bookId);
+	}
+
+	private BookDto getBookViaRest(Long bookId) {
+		logger.info(">>> ATTEMPT (REST): Fetching book with ID: {} from Catalog Service", bookId);
 		try {
 			BookDto book = catalogServiceWebClient.get()
 				.uri("/api/v1/books/{id}", bookId)
@@ -60,11 +97,11 @@ public class CatalogServiceClient {
 				.bodyToMono(BookDto.class)
 				.block();
 
-			logger.info("<<< SUCCESS: Fetched book: {}", bookId);
+			logger.info("<<< SUCCESS (REST): Fetched book: {}", bookId);
 			return book;
 		}
 		catch (WebClientResponseException ex) {
-			logger.warn("<<< FAILED: WebClientResponseException for book ID: {} - Status: {}", bookId,
+			logger.warn("<<< FAILED (REST): WebClientResponseException for book ID: {} - Status: {}", bookId,
 					ex.getStatusCode());
 			if (ex.getStatusCode() == HttpStatus.NOT_FOUND) {
 				throw new ResourceNotFoundException("Book not found for ID: " + bookId);
@@ -72,17 +109,13 @@ public class CatalogServiceClient {
 			throw ex;
 		}
 		catch (Exception ex) {
-			logger.warn("<<< FAILED: {} for book ID: {} - Message: {}", ex.getClass().getSimpleName(), bookId,
+			logger.warn("<<< FAILED (REST): {} for book ID: {} - Message: {}", ex.getClass().getSimpleName(), bookId,
 					ex.getMessage());
 			throw ex;
 		}
 	}
 
-	/**
-	 * Fallback method when Catalog Service is unavailable. Called by Circuit Breaker,
-	 * Retry, and Rate Limiter when they trigger.
-	 */
-	@SuppressWarnings("unused") // Called via reflection by Resilience4j
+	@SuppressWarnings("unused")
 	private BookDto getBookFallback(Long bookId, Throwable t) {
 		logger.error("Catalog Service call failed for book ID: {}. Reason: {}", bookId, t.getMessage());
 
